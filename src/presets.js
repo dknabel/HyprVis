@@ -1,6 +1,6 @@
 const TWO_PI = Math.PI * 2;
 
-function frenetTube(curveFn, u, v, r) {
+function frenetTube(curveFn, u, v, r, vertical = false) {
   const s = u * TWO_PI;
   const theta = v * TWO_PI;
   const ds = 0.0001;
@@ -14,8 +14,8 @@ function frenetTube(curveFn, u, v, r) {
   const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
   const Tx = tx / tl, Ty = ty / tl, Tz = tz / tl;
 
-  let upX = 0, upY = 1, upZ = 0;
-  if (Math.abs(Ty) > 0.9) { upX = 1; upY = 0; upZ = 0; }
+  // Keep the reference axis fixed to prevent sudden flips in the tube frame.
+  const upX = 0, upY = vertical ? 1 : 0, upZ = vertical ? 0 : 1;
 
   const Nx = Ty * upZ - Tz * upY;
   const Ny = Tz * upX - Tx * upZ;
@@ -34,9 +34,26 @@ function frenetTube(curveFn, u, v, r) {
   };
 }
 
+export function trefoilPath(s) {
+  return {
+    x: (Math.sin(s) + 2 * Math.sin(2 * s)) * 0.45,
+    y: (2 * Math.cos(2 * s) - Math.cos(s)) * 0.45,
+    z: Math.sin(3 * s) * 0.48,
+  };
+}
+
 export const presets = [
   {
+    name: 'Trefoil Knot',
+    color: '#485bff',
+    pose: [-0.18, 0.18, -0.36],
+    fn(u, v, t) {
+      return frenetTube(trefoilPath, u, v, 0.316 + 0.018 * Math.sin(t));
+    },
+  },
+  {
     name: 'Torus',
+    pose: [0.65, 0, -0.48],
     color: '#6366f1',
     fn(u, v, t) {
       const U = u * TWO_PI, V = v * TWO_PI;
@@ -49,20 +66,8 @@ export const presets = [
     },
   },
   {
-    name: 'Enneper',
-    color: '#14b8a6',
-    fn(u, v, t) {
-      const s = 2.5 + 0.3 * Math.sin(t * 0.5);
-      const U = (u - 0.5) * s, V = (v - 0.5) * s;
-      return {
-        x: (U - (U ** 3) / 3 + U * V * V) * 0.3,
-        y: (V - (V ** 3) / 3 + V * U * U) * 0.3,
-        z: (U * U - V * V) * 0.3,
-      };
-    },
-  },
-  {
     name: 'Möbius Strip',
+    pose: [0.8, -0.35, 0.2],
     color: '#f59e0b',
     fn(u, v, t) {
       const U = u * TWO_PI;
@@ -76,31 +81,83 @@ export const presets = [
     },
   },
   {
-    name: 'Trefoil',
-    color: '#f43f5e',
+    name: 'Harmonic 3·2',
+    color: '#f0abfc',
     fn(u, v, t) {
-      const anim = t * 0.15;
+      const theta = u * Math.PI;
+      const phi = v * TWO_PI;
+      const st = Math.sin(theta), ct = Math.cos(theta);
+      const harmonic = Math.abs(st * st * ct * Math.cos(2 * phi));
+      const r = (0.7 + 2.5 * harmonic) * (1 + 0.06 * Math.sin(t * 0.9));
+      return {
+        x: r * st * Math.cos(phi),
+        y: r * ct,
+        z: r * st * Math.sin(phi),
+      };
+    },
+  },
+  {
+    name: 'Klein Bottle',
+    pose: [0.65, 0.4, 0.5],
+    color: '#84cc16',
+    fn(u, v, t) {
+      const U = u * TWO_PI, V = v * TWO_PI;
+      const a = 2.5 + 0.15 * Math.sin(t * 0.5);
+      return {
+        x: (a + Math.cos(U / 2) * Math.sin(V) - Math.sin(U / 2) * Math.sin(2 * V)) * Math.cos(U) * 0.4,
+        y: (a + Math.cos(U / 2) * Math.sin(V) - Math.sin(U / 2) * Math.sin(2 * V)) * Math.sin(U) * 0.4,
+        z: (Math.sin(U / 2) * Math.sin(V) + Math.cos(U / 2) * Math.sin(2 * V)) * 0.4,
+      };
+    },
+  },
+  {
+    name: 'Spring',
+    pose: [0.32, 0, -0.5],
+    color: '#a78bfa',
+    fn(u, v, t) {
+      const coils = 5;
+      const anim = t * 0.08;
       return frenetTube(
         (s) => ({
-          x: (Math.sin(s + anim) + 2 * Math.sin(2 * s)) * 0.45,
-          y: (Math.cos(s + anim) - 2 * Math.cos(2 * s)) * 0.45,
-          z: -Math.sin(3 * s) * 0.45,
+          x: Math.cos(s * coils + anim) * 1.1,
+          y: s / TWO_PI * 3.0 - 1.5,
+          z: Math.sin(s * coils + anim) * 1.1,
         }),
-        u, v, 0.12
+        u, v, 0.13, true
       );
     },
   },
   {
-    name: 'Roman Surface',
-    color: '#a855f7',
+    name: 'Enneper',
+    pose: [0.6, 0.65, -0.35],
+    color: '#14b8a6',
     fn(u, v, t) {
-      const U = u * Math.PI, V = v * Math.PI;
-      const s = 1.2 + 0.1 * Math.sin(t * 0.6);
+      const s = 2.5 + 0.3 * Math.sin(t * 0.5);
+      const U = (u - 0.5) * s, V = (v - 0.5) * s;
       return {
-        x: s * Math.sin(2 * U) * Math.cos(V) ** 2,
-        y: s * Math.sin(U) * Math.sin(2 * V),
-        z: s * Math.cos(U) * Math.sin(2 * V),
+        x: (U - (U ** 3) / 3 + U * V * V) * 0.3,
+        y: (V - (V ** 3) / 3 + V * U * U) * 0.3,
+        z: (U * U - V * V) * 0.3,
       };
+    },
+  },
+  {
+    name: 'Torus Knot',
+    color: '#2dd4bf',
+    fn(u, v, t) {
+      const p = 3, q = 7;
+      const anim = t * 0.06;
+      return frenetTube(
+        (s) => {
+          const r = Math.cos(q * s) + 2.5;
+          return {
+            x: r * Math.cos(p * s + anim) * 0.38,
+            y: r * Math.sin(p * s + anim) * 0.38,
+            z: -Math.sin(q * s) * 0.38,
+          };
+        },
+        u, v, 0.08
+      );
     },
   },
   {
@@ -114,6 +171,33 @@ export const presets = [
         x: r * Math.cos(V) * (1 + Math.cos(U)),
         y: r * Math.sin(V) * (1 + Math.cos(U)),
         z: r * Math.sin(U) + t * 0,
+      };
+    },
+  },
+  {
+    name: 'Helicoid',
+    pose: [-1.1, 0, -0.25],
+    color: '#22d3ee',
+    fn(u, v, t) {
+      const U = (u - 0.5) * 4;
+      const V = v * TWO_PI * 1.5 + t * 0.12;
+      return {
+        x: U * Math.cos(V),
+        y: U * Math.sin(V),
+        z: V * 0.2 - Math.PI * 0.15,
+      };
+    },
+  },
+  {
+    name: 'Roman Surface',
+    color: '#a855f7',
+    fn(u, v, t) {
+      const U = u * Math.PI, V = v * Math.PI;
+      const s = 1.2 + 0.1 * Math.sin(t * 0.6);
+      return {
+        x: s * Math.sin(2 * U) * Math.cos(V) ** 2,
+        y: s * Math.sin(U) * Math.sin(2 * V),
+        z: s * Math.cos(U) * Math.sin(2 * V),
       };
     },
   },
@@ -144,19 +228,6 @@ export const presets = [
         x: a * Math.cos(U) * Math.sin(V) * 0.7,
         y: a * Math.sin(U) * Math.sin(V) * 0.7,
         z: a * (Math.cos(V) + Math.log(Math.tan(V / 2))) * 0.7 + b * U,
-      };
-    },
-  },
-  {
-    name: 'Klein Bottle',
-    color: '#84cc16',
-    fn(u, v, t) {
-      const U = u * TWO_PI, V = v * TWO_PI;
-      const a = 2.5 + 0.15 * Math.sin(t * 0.5);
-      return {
-        x: (a + Math.cos(U / 2) * Math.sin(V) - Math.sin(U / 2) * Math.sin(2 * V)) * Math.cos(U) * 0.4,
-        y: (a + Math.cos(U / 2) * Math.sin(V) - Math.sin(U / 2) * Math.sin(2 * V)) * Math.sin(U) * 0.4,
-        z: (Math.sin(U / 2) * Math.sin(V) + Math.cos(U / 2) * Math.sin(2 * V)) * 0.4,
       };
     },
   },
@@ -203,19 +274,6 @@ export const presets = [
         x: (R + a * cpow(Math.cos(U), e)) * cpow(Math.cos(V), e),
         y: (R + a * cpow(Math.cos(U), e)) * cpow(Math.sin(V), e),
         z: a * cpow(Math.sin(U), e),
-      };
-    },
-  },
-  {
-    name: 'Helicoid',
-    color: '#22d3ee',
-    fn(u, v, t) {
-      const U = (u - 0.5) * 4;
-      const V = v * TWO_PI * 1.5 + t * 0.12;
-      return {
-        x: U * Math.cos(V),
-        y: U * Math.sin(V),
-        z: V * 0.2 - Math.PI * 0.15,
       };
     },
   },
@@ -334,7 +392,7 @@ export const presets = [
             z: r * Math.sin(s + anim) * 0.5,
           };
         },
-        u, v, 0.14
+        u, v, 0.14, true
       );
     },
   },
@@ -402,22 +460,6 @@ export const presets = [
     },
   },
   {
-    name: 'Harmonic 3·2',
-    color: '#f0abfc',
-    fn(u, v, t) {
-      const theta = u * Math.PI;
-      const phi = v * TWO_PI;
-      const st = Math.sin(theta), ct = Math.cos(theta);
-      const harmonic = Math.abs(st * st * ct * Math.cos(2 * phi));
-      const r = (0.7 + 2.5 * harmonic) * (1 + 0.06 * Math.sin(t * 0.9));
-      return {
-        x: r * st * Math.cos(phi),
-        y: r * ct,
-        z: r * st * Math.sin(phi),
-      };
-    },
-  },
-  {
     name: 'Harmonic 4·4',
     color: '#fcd34d',
     fn(u, v, t) {
@@ -431,41 +473,6 @@ export const presets = [
         y: r * Math.cos(theta),
         z: r * st * Math.sin(phi),
       };
-    },
-  },
-  {
-    name: 'Torus Knot',
-    color: '#2dd4bf',
-    fn(u, v, t) {
-      const p = 3, q = 7;
-      const anim = t * 0.06;
-      return frenetTube(
-        (s) => {
-          const r = Math.cos(q * s) + 2.5;
-          return {
-            x: r * Math.cos(p * s + anim) * 0.38,
-            y: r * Math.sin(p * s + anim) * 0.38,
-            z: -Math.sin(q * s) * 0.38,
-          };
-        },
-        u, v, 0.08
-      );
-    },
-  },
-  {
-    name: 'Spring',
-    color: '#a78bfa',
-    fn(u, v, t) {
-      const coils = 5;
-      const anim = t * 0.08;
-      return frenetTube(
-        (s) => ({
-          x: Math.cos(s * coils + anim) * 1.1,
-          y: s / TWO_PI * 3.0 - 1.5,
-          z: Math.sin(s * coils + anim) * 1.1,
-        }),
-        u, v, 0.13
-      );
     },
   },
   {
@@ -728,7 +735,6 @@ export const presets = [
       const U = (u - 0.5) * Math.PI * 1.8;
       const V = 0.05 + v * (Math.PI - 0.1);
       const drift = t * 0.03;
-      const cotV = Math.cos(V) / (Math.sin(V) + 1e-8);
       const denom = 1 + c * c * Math.cos(U + drift) ** 2 * Math.sin(V) ** 2;
       if (Math.abs(denom) < 1e-6) return { x: 0, y: 0, z: 0 };
       return {

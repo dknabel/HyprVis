@@ -2,180 +2,107 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, test, expect, vi } from 'vitest';
 import ControlPanel from '../ControlPanel.jsx';
 
-const defaultProps = {
-  presets: [{ name: 'Torus', color: '#6366f1' }, { name: 'Enneper', color: '#14b8a6' }],
-  activeIndex: 0,
-  rotationSpeed: 0.5,
-  viewMode: 'wire',
-  color: '#6366f1',
-  bgColor: '#050505',
-  opacity: 1.0,
-  animIntensity: 1.0,
-  onPresetChange: vi.fn(),
-  onSpeedChange: vi.fn(),
-  onViewModeChange: vi.fn(),
-  onColorChange: vi.fn(),
-  onBgColorChange: vi.fn(),
-  onOpacityChange: vi.fn(),
-  onAnimIntensityChange: vi.fn(),
-};
+function setup(overrides = {}) {
+  const props = {
+    presets: [{ name: 'Torus' }, { name: 'Enneper' }, { name: 'Spring' }],
+    activeIndex: 0, rotationSpeed: 0.5, viewMode: 'wire', finish: 'Chrome',
+    color: '#6366f1', bgColor: '#050505', opacity: 1, animIntensity: 1, playing: true,
+    onPresetChange: vi.fn(), update: vi.fn(), onReset: vi.fn(), onPlay: vi.fn(),
+    onFocus: vi.fn(), onDownload: vi.fn(), ...overrides,
+  };
+  render(<ControlPanel {...props} />);
+  return props;
+}
 
-describe('ControlPanel bottom bar', () => {
-  test('preset name displays correctly for activeIndex 0', () => {
-    render(<ControlPanel {...defaultProps} />);
-    expect(screen.getAllByText('TORUS').length).toBeGreaterThan(0);
+const click = name => fireEvent.click(screen.getByRole('button', { name }));
+const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe('Surface navigation', () => {
+  test('the heading and selected thumbnail follow the current preset', () => {
+    setup({ activeIndex: 1 });
+    expect(screen.getByRole('heading', { name: 'Enneper' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enneper' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('‹ calls onPresetChange with wrapped index (n-1)', () => {
-    const onPresetChange = vi.fn();
-    render(<ControlPanel {...defaultProps} activeIndex={0} onPresetChange={onPresetChange} />);
-    const desktopBar = screen.getByTestId('desktop-bar');
-    fireEvent.click(within(desktopBar).getByRole('button', { name: /previous preset/i }));
-    // (0 - 1 + 2) % 2 = 1
-    expect(onPresetChange).toHaveBeenCalledWith(1);
+  test.each([[0, 'Previous preset', 2], [2, 'Next preset', 0], [0, 'Enneper', 1]])(
+    'from %i clicking %s selects %i', (activeIndex, name, expected) => {
+      const { onPresetChange } = setup({ activeIndex });
+      click(name);
+      expect(onPresetChange).toHaveBeenCalledWith(expected);
+    }
+  );
+
+  test('shuffle selects a different surface', () => {
+    const { onPresetChange } = setup();
+    click('Shuffle surfaces');
+    expect([1, 2]).toContain(onPresetChange.mock.calls[0][0]);
   });
 
-  test('› calls onPresetChange with wrapped index (n+1)', () => {
-    const onPresetChange = vi.fn();
-    render(<ControlPanel {...defaultProps} activeIndex={1} onPresetChange={onPresetChange} />);
-    const desktopBar = screen.getByTestId('desktop-bar');
-    fireEvent.click(within(desktopBar).getByRole('button', { name: /next preset/i }));
-    // (1 + 1) % 2 = 0
-    expect(onPresetChange).toHaveBeenCalledWith(0);
+  test('library search filters results without changing preset indices', () => {
+    const { onPresetChange } = setup();
+    click('Browse all surfaces');
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('searchbox'), { target: { value: 'spr' } });
+    expect(dialog.queryByText('Torus')).toBeNull();
+    fireEvent.click(dialog.getByText('Spring'));
+    expect(onPresetChange).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  test('active view mode pill has aria-pressed="true"', () => {
-    render(<ControlPanel {...defaultProps} viewMode="wire" />);
-    const desktopBar = screen.getByTestId('desktop-bar');
-    const wireBtn = within(desktopBar).getByRole('button', { name: /^WIRE$/i });
-    expect(wireBtn.getAttribute('aria-pressed')).toBe('true');
-    const ovlBtn = within(desktopBar).getByRole('button', { name: /^OVL$/i });
-    expect(ovlBtn.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  test('clicking a different view mode pill calls onViewModeChange with that mode', () => {
-    const onViewModeChange = vi.fn();
-    render(<ControlPanel {...defaultProps} viewMode="wire" onViewModeChange={onViewModeChange} />);
-    const desktopBar = screen.getByTestId('desktop-bar');
-    fireEvent.click(within(desktopBar).getByRole('button', { name: /^SOLID$/i }));
-    expect(onViewModeChange).toHaveBeenCalledWith('solid');
-  });
-
-  test('both color inputs exist and reflect their prop values', () => {
-    const { container } = render(
-      <ControlPanel {...defaultProps} color="#ff0000" bgColor="#00ff00" />
-    );
-    const colorInputs = container.querySelectorAll('input[type="color"]');
-    expect(colorInputs.length).toBeGreaterThanOrEqual(2);
-    const values = Array.from(colorInputs).map(i => i.value);
-    expect(values).toContain('#ff0000');
-    expect(values).toContain('#00ff00');
-  });
-
-  test('speed slider reflects rotationSpeed prop', () => {
-    const { container } = render(<ControlPanel {...defaultProps} rotationSpeed={1.5} />);
-    const desktopBar = container.querySelector('[data-testid="desktop-bar"]');
-    const rangeInputs = desktopBar.querySelectorAll('input[type="range"]');
-    expect(rangeInputs[0].value).toBe('1.5');
-  });
-
-  test('opacity slider reflects opacity prop', () => {
-    const { container } = render(<ControlPanel {...defaultProps} opacity={0.75} />);
-    const desktopBar = container.querySelector('[data-testid="desktop-bar"]');
-    const rangeInputs = desktopBar.querySelectorAll('input[type="range"]');
-    expect(rangeInputs[2].value).toBe('0.75');
-  });
-
-  test('no Advanced button exists (no collapsed sections)', () => {
-    render(<ControlPanel {...defaultProps} />);
-    const advancedBtn = screen.queryByRole('button', { name: /advanced/i });
-    expect(advancedBtn).toBeNull();
+  test('arrow keys navigate and space toggles playback outside form controls', () => {
+    const { onPresetChange, onPlay } = setup();
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(onPresetChange).toHaveBeenCalledWith(2);
+    fireEvent.keyDown(screen.getByLabelText('Rotation speed'), { key: 'ArrowRight' });
+    expect(onPresetChange).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    expect(onPlay).toHaveBeenCalledOnce();
   });
 });
 
-describe('ControlPanel mobile bar', () => {
-  test('settings toggle button exists in mobile bar', () => {
-    render(<ControlPanel {...defaultProps} />);
-    const mobileBar = screen.getByTestId('mobile-bar');
-    const toggleBtn = within(mobileBar).getByRole('button', { name: /open settings/i });
-    expect(toggleBtn).toBeTruthy();
+describe('Surface controls', () => {
+  test('selects a view and material', () => {
+    const { update } = setup();
+    expect(screen.getByRole('button', { name: 'Wire' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Overlay' })).toHaveAttribute('aria-pressed', 'false');
+    click('Solid');
+    expect(update).toHaveBeenCalledWith({ viewMode: 'solid' });
+    change('Material', 'Clay');
+    expect(update).toHaveBeenCalledWith({ finish: 'Clay' });
   });
 
-  test('settings toggle label changes to "Close settings" after click', () => {
-    render(<ControlPanel {...defaultProps} />);
-    const mobileBar = screen.getByTestId('mobile-bar');
-    const toggleBtn = within(mobileBar).getByRole('button', { name: /open settings/i });
-    fireEvent.click(toggleBtn);
-    expect(within(mobileBar).getByRole('button', { name: /close settings/i })).toBeTruthy();
-  });
-});
-
-describe('ControlPanel mobile drawer', () => {
-  test('drawer is not present when closed', () => {
-    render(<ControlPanel {...defaultProps} />);
-    expect(screen.queryByRole('region', { name: /settings drawer/i })).toBeNull();
+  test.each([
+    ['Custom surface color', 'color', '#123456'], ['Background color', 'bgColor', '#ffffff'],
+    ['Opacity', 'opacity', 0.75], ['Rotation speed', 'rotationSpeed', 1.25],
+    ['Animation intensity', 'animIntensity', 2.1],
+  ])('%s reflects the current value and emits the correct change', (label, key, value) => {
+    const props = setup();
+    expect(screen.getByLabelText(label)).toHaveValue(String(props[key]));
+    change(label, value);
+    expect(props.update).toHaveBeenCalledWith({ [key]: value });
   });
 
-  test('clicking Open settings renders the drawer', () => {
-    render(<ControlPanel {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    expect(screen.getByRole('region', { name: /settings drawer/i })).toBeTruthy();
+  test('the mobile drawer exposes the same settings and closes on Escape or toggle', () => {
+    const { update } = setup();
+    expect(screen.queryByLabelText('Settings drawer')).toBeNull();
+    click('Open settings');
+    const panel = within(screen.getByLabelText('Settings drawer'));
+    expect(panel.getAllByRole('slider')).toHaveLength(3);
+    fireEvent.click(panel.getByText('Overlay'));
+    expect(update).toHaveBeenCalledWith({ viewMode: 'overlay' });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByLabelText('Settings drawer')).toBeNull();
+    click('Open settings');
+    click('Close settings');
+    expect(screen.queryByLabelText('Settings drawer')).toBeNull();
   });
 
-  test('drawer contains view mode buttons', () => {
-    render(<ControlPanel {...defaultProps} viewMode="wire" />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    const drawer = screen.getByRole('region', { name: /settings drawer/i });
-    expect(within(drawer).getByRole('button', { name: /^WIRE$/i })).toBeTruthy();
-    expect(within(drawer).getByRole('button', { name: /^OVL$/i })).toBeTruthy();
-    expect(within(drawer).getByRole('button', { name: /^SOLID$/i })).toBeTruthy();
-  });
-
-  test('drawer view mode button calls onViewModeChange', () => {
-    const onViewModeChange = vi.fn();
-    render(<ControlPanel {...defaultProps} viewMode="wire" onViewModeChange={onViewModeChange} />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    const drawer = screen.getByRole('region', { name: /settings drawer/i });
-    fireEvent.click(within(drawer).getByRole('button', { name: /^SOLID$/i }));
-    expect(onViewModeChange).toHaveBeenCalledWith('solid');
-  });
-
-  test('drawer contains speed, anim, and opacity sliders', () => {
-    render(<ControlPanel {...defaultProps} rotationSpeed={1.2} animIntensity={2.1} opacity={0.5} />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    const drawer = screen.getByRole('region', { name: /settings drawer/i });
-    const sliders = drawer.querySelectorAll('input[type="range"]');
-    expect(sliders.length).toBe(3);
-    expect(sliders[0].value).toBe('1.2'); // speed
-    expect(sliders[1].value).toBe('2.1'); // anim
-    expect(sliders[2].value).toBe('0.5'); // opacity
-  });
-
-  test('drawer contains surface and bg color inputs', () => {
-    render(<ControlPanel {...defaultProps} color="#ff0000" bgColor="#0000ff" />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    const drawer = screen.getByRole('region', { name: /settings drawer/i });
-    const colorInputs = drawer.querySelectorAll('input[type="color"]');
-    expect(colorInputs.length).toBe(2);
-    const vals = Array.from(colorInputs).map(i => i.value);
-    expect(vals).toContain('#ff0000');
-    expect(vals).toContain('#0000ff');
-  });
-
-  test('clicking the backdrop closes the drawer', () => {
-    render(<ControlPanel {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    expect(screen.getByRole('region', { name: /settings drawer/i })).toBeTruthy();
-    fireEvent.click(screen.getByTestId('mobile-backdrop'));
-    expect(screen.queryByRole('region', { name: /settings drawer/i })).toBeNull();
-  });
-
-  test('clicking Close settings closes the drawer', () => {
-    render(<ControlPanel {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /open settings/i }));
-    expect(screen.getByRole('region', { name: /settings drawer/i })).toBeTruthy();
-    const mobileBar = screen.getByTestId('mobile-bar');
-    fireEvent.click(within(mobileBar).getByRole('button', { name: /close settings/i }));
-    expect(screen.queryByRole('region', { name: /settings drawer/i })).toBeNull();
+  test.each([
+    ['Pause motion', 'onPlay'], ['Reset controls and camera', 'onReset'],
+    ['Focus mode', 'onFocus'], ['Export PNG', 'onDownload'],
+  ])('%s triggers its action', (name, action) => {
+    const props = setup();
+    click(name);
+    expect(props[action]).toHaveBeenCalledOnce();
   });
 });

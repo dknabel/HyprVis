@@ -1,264 +1,206 @@
-import { useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Activity, ArrowLeft, ArrowRight, Box, Check, ChevronDown, Download,
+  Grid2X2, Layers, Maximize, Minimize, Moon, Mouse, Pause, Play, RotateCcw,
+  Search, Shuffle, SlidersHorizontal, Sun, X,
+} from 'lucide-react';
+import { finishes } from './material.js';
 
-function SliderControl({ label, min, max, step, value, onChange, unit = '' }) {
+const swatches = ['#485bff', '#9955fa', '#f263ab', '#ff7043', '#14b8a6', '#272934'];
+const modes = [['solid', 'Solid'], ['wire', 'Wire'], ['overlay', 'Overlay']];
+
+function IconButton({ label, children, className = '', ...props }) {
+  return <button className={`icon ${className}`} aria-label={label} title={label} {...props}>{children}</button>;
+}
+
+function Slider({ label, value, max, step, onChange }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-white/20 text-xs uppercase tracking-widest whitespace-nowrap">{label}</span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={e => onChange(parseFloat(e.target.value))}
-        className="w-14 cursor-pointer accent-white/50"
-      />
-      <span className="text-white/20 text-xs min-w-[28px]">{(+value || 0).toFixed(1)}{unit}</span>
-    </div>
+    <label className="slider">
+      <span>{label}</span>
+      <span className="value">{max === 1 ? `${Math.round(value * 100)}%` : `${value.toFixed(value * 10 % 1 ? 2 : 1)}×`}</span>
+      <input type="range" aria-label={label} min={0} max={max} step={step}
+        value={value} style={{ '--filled': `${value / max * 100}%` }}
+        onChange={e => onChange(e.target.valueAsNumber)} />
+    </label>
   );
 }
 
-function ColorSwatch({ label, value, onChange }) {
-  const inputRef = useRef(null);
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-white/20 text-xs uppercase tracking-widest">{label}</span>
-      <div
-        aria-label={`${label} color picker`}
-        role="button"
-        className="w-4 h-4 rounded-full cursor-pointer border border-white/15"
-        style={{ background: value }}
-        onClick={() => inputRef.current?.click()}
-      />
-      <input
-        ref={inputRef}
-        type="color"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="sr-only"
-      />
-    </div>
-  );
-}
-
-const Divider = () => (
-  <div className="self-stretch w-px mx-1" style={{ background: 'rgba(255,255,255,0.07)' }} />
-);
-
-export default function ControlPanel({
-  presets,
-  activeIndex,
-  rotationSpeed,
-  viewMode,
-  color,
-  bgColor,
-  opacity,
-  animIntensity,
-  onPresetChange,
-  onSpeedChange,
-  onViewModeChange,
-  onColorChange,
-  onBgColorChange,
-  onOpacityChange,
-  onAnimIntensityChange,
-}) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const prev = () => onPresetChange((activeIndex - 1 + presets.length) % presets.length);
-  const next = () => onPresetChange((activeIndex + 1) % presets.length);
-
+function Settings({ viewMode, color, finish, bgColor, rotationSpeed, animIntensity, opacity, update, onReset, playing, onPlay }) {
   return (
     <>
-      {/* ── Desktop bar (hidden on mobile) ── */}
-      <div
-        data-testid="desktop-bar"
-        className="hidden md:flex fixed bottom-0 left-0 right-0 z-10 items-center h-11 px-5 gap-3"
-        style={{ background: 'rgba(8,8,18,0.9)', borderTop: '1px solid rgba(255,255,255,0.07)' }}
-      >
-        {/* Preset */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={prev}
-            className="text-white/20 hover:text-white/60 transition-colors text-lg leading-none"
-            aria-label="Previous preset"
-          >
-            ‹
-          </button>
-          <span className="text-white/75 text-xs font-semibold tracking-widest w-36 text-center truncate">
-            {presets[activeIndex].name.toUpperCase()}
-          </span>
-          <button
-            onClick={next}
-            className="text-white/20 hover:text-white/60 transition-colors text-lg leading-none"
-            aria-label="Next preset"
-          >
-            ›
-          </button>
-        </div>
-
-        <Divider />
-
-        {/* View mode */}
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-white/20 text-xs uppercase tracking-widest">View</span>
-          <div className="flex gap-0.5">
-            {[['wire', 'WIRE'], ['overlay', 'OVL'], ['solid', 'SOLID']].map(([mode, label]) => (
-              <button
-                key={mode}
-                onClick={() => onViewModeChange(mode)}
-                aria-pressed={viewMode === mode}
-                className={`px-2 py-1 rounded text-xs tracking-wide transition-colors ${
-                  viewMode === mode
-                    ? 'bg-white/20 text-white/75 font-semibold'
-                    : 'bg-white/5 text-white/25 hover:text-white/50'
-                }`}
-              >
+      <div className="section-head">
+        <SlidersHorizontal /><h2>Controls</h2>
+        <IconButton label="Reset controls and camera" onClick={onReset}><RotateCcw /></IconButton>
+      </div>
+      <div className="group">
+        <div>
+          <p className="field-title">View mode</p>
+          <div className="modes" role="group" aria-label="View mode">
+            {modes.map(([mode, label]) => (
+              <button key={mode} aria-pressed={viewMode === mode} onClick={() => update({ viewMode: mode })}>
+                {mode === 'solid' ? <Box /> : mode === 'overlay' ? <Layers /> : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
+                    <path d="M12 2 21 7V17L12 22 3 17V7ZM3 7 12 12 21 7M12 12V22M7.5 4.5 16.5 9.5V19.5M16.5 4.5 7.5 9.5V19.5M3 12 12 17 21 12"/>
+                  </svg>
+                )}
                 {label}
               </button>
             ))}
           </div>
         </div>
-
-        <Divider />
-
-        {/* Motion */}
-        <div className="flex items-center gap-4 shrink-0">
-          <SliderControl
-            label="Speed"
-            min={0} max={2} step={0.05}
-            value={rotationSpeed}
-            onChange={onSpeedChange}
-            unit="×"
-          />
-          <SliderControl
-            label="Anim"
-            min={0} max={3} step={0.1}
-            value={animIntensity}
-            onChange={onAnimIntensityChange}
-            unit="×"
-          />
-        </div>
-
-        <Divider />
-
-        {/* Appearance */}
-        <div className="flex items-center gap-4 shrink-0">
-          <ColorSwatch label="Surface" value={color} onChange={onColorChange} />
-          <ColorSwatch label="BG" value={bgColor} onChange={onBgColorChange} />
-          <SliderControl
-            label="Opacity"
-            min={0} max={1} step={0.01}
-            value={opacity}
-            onChange={onOpacityChange}
-          />
-        </div>
-      </div>
-
-      {/* ── Mobile backdrop ── */}
-      {drawerOpen && (
-        <div
-          data-testid="mobile-backdrop"
-          className="fixed inset-0 md:hidden z-10"
-          style={{ background: 'rgba(0,0,0,0.4)' }}
-          onClick={() => setDrawerOpen(false)}
-        />
-      )}
-
-      {/* ── Mobile drawer ── */}
-      {drawerOpen && (
-        <div
-          role="region"
-          aria-label="Settings drawer"
-          className="fixed bottom-11 left-0 right-0 md:hidden z-20 px-5 py-3 flex flex-col gap-4"
-          style={{ background: 'rgba(8,8,18,0.9)', borderTop: '1px solid rgba(255,255,255,0.07)' }}
-        >
-          {/* View mode */}
-          <div className="flex flex-col gap-2">
-            <span className="text-white/20 text-xs uppercase tracking-widest">View</span>
-            <div className="flex gap-1.5">
-              {[['wire', 'WIRE'], ['overlay', 'OVL'], ['solid', 'SOLID']].map(([mode, label]) => (
-                <button
-                  key={mode}
-                  onClick={() => onViewModeChange(mode)}
-                  aria-pressed={viewMode === mode}
-                  className={`flex-1 py-2 rounded text-xs tracking-wide transition-colors ${
-                    viewMode === mode
-                      ? 'bg-white/20 text-white/75 font-semibold'
-                      : 'bg-white/5 text-white/25'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Motion */}
-          <div className="flex flex-col gap-3">
-            <SliderControl
-              label="Speed"
-              min={0} max={2} step={0.05}
-              value={rotationSpeed}
-              onChange={onSpeedChange}
-              unit="×"
-            />
-            <SliderControl
-              label="Anim"
-              min={0} max={3} step={0.1}
-              value={animIntensity}
-              onChange={onAnimIntensityChange}
-              unit="×"
-            />
-          </div>
-
-          {/* Appearance */}
-          <div className="flex flex-col gap-3">
-            <div className="flex gap-6">
-              <ColorSwatch label="Surface" value={color} onChange={onColorChange} />
-              <ColorSwatch label="BG" value={bgColor} onChange={onBgColorChange} />
-            </div>
-            <SliderControl
-              label="Opacity"
-              min={0} max={1} step={0.01}
-              value={opacity}
-              onChange={onOpacityChange}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ── Mobile collapsed bar (hidden on md+) ── */}
-      <div
-        data-testid="mobile-bar"
-        className="flex md:hidden fixed bottom-0 left-0 right-0 z-10 items-center h-11 px-4"
-        style={{ background: 'rgba(8,8,18,0.9)', borderTop: '1px solid rgba(255,255,255,0.07)' }}
-      >
-        <div className="flex items-center gap-2 flex-1 justify-center">
-          <button
-            onClick={prev}
-            className="text-white/20 hover:text-white/60 transition-colors text-lg leading-none"
-            aria-label="Previous preset"
-          >
-            ‹
-          </button>
-          <span className="text-white/75 text-xs font-semibold tracking-widest w-36 text-center truncate">
-            {presets[activeIndex].name.toUpperCase()}
+        <label className="row">Material
+          <span className="select">
+            <span className={`sample ${finish}`} />
+            <select aria-label="Material" value={finish} onChange={e => update({ finish: e.target.value })}>
+              {finishes.map(name => <option key={name}>{name}</option>)}
+            </select>
+            <ChevronDown />
           </span>
-          <button
-            onClick={next}
-            className="text-white/20 hover:text-white/60 transition-colors text-lg leading-none"
-            aria-label="Next preset"
-          >
-            ›
-          </button>
+        </label>
+        <div>
+          <p className="field-title">Surface color</p>
+          <div className="swatches">
+            {swatches.map(hex => (
+              <button key={hex} aria-label={`Set surface color to ${hex}`} aria-pressed={color === hex}
+                style={{ '--swatch': hex }} onClick={() => update({ color: hex })}>
+                {color === hex && <Check />}
+              </button>
+            ))}
+            <label className="wheel" style={{ '--swatch': color }}>
+              <input type="color" aria-label="Custom surface color" value={color} onChange={e => update({ color: e.target.value })} />
+            </label>
+          </div>
         </div>
-        <button
-          onClick={() => setDrawerOpen(o => !o)}
-          aria-label={drawerOpen ? 'Close settings' : 'Open settings'}
-          className="text-white/30 hover:text-white/70 transition-colors text-base leading-none ml-2"
-        >
-          ⚙
-        </button>
+        <Slider label="Opacity" max={1} step={0.01} value={opacity} onChange={opacity => update({ opacity })} />
+        <label className="row">Background
+          <span className="background-value">
+            <span style={{ background: bgColor }} />{bgColor.toUpperCase()}
+            <input type="color" aria-label="Background color" value={bgColor} onChange={e => update({ bgColor: e.target.value })} />
+          </span>
+        </label>
       </div>
+      <div className="section-head">
+        <Activity /><h2>Motion</h2>
+        <IconButton label={playing ? 'Pause motion' : 'Play motion'} className="play" onClick={onPlay}>
+          {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+        </IconButton>
+      </div>
+      <div className="group motion">
+        <Slider label="Rotation speed" max={2} step={0.05} value={rotationSpeed} onChange={rotationSpeed => update({ rotationSpeed })} />
+        <Slider label="Animation intensity" max={3} step={0.1} value={animIntensity} onChange={animIntensity => update({ animIntensity })} />
+      </div>
+    </>
+  );
+}
+
+function Library({ presets, activeIndex, onPresetChange, onClose }) {
+  const dialog = useRef(null);
+  const [query, setQuery] = useState('');
+  useEffect(() => { dialog.current.showModal(); }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="library-title" onClose={onClose}
+      onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
+      <div className="library">
+        <div className="section-head">
+          <Grid2X2 /><h2 id="library-title">All surfaces</h2>
+          <IconButton label="Close library" onClick={onClose}><X /></IconButton>
+        </div>
+        <label className="search">
+          <Search />
+          <input type="search" placeholder="Search surfaces" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+        <div className="library-grid">
+          {presets.map(({ name }, i) => name.toLowerCase().includes(query.toLowerCase().trim()) && (
+            <button key={name} aria-pressed={i === activeIndex} onClick={() => { onPresetChange(i); onClose(); }}>
+              <img src={`/shapes/${i}.webp`} alt="" />{name}
+            </button>
+          ))}
+          <p>No surfaces found</p>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+export default function ControlPanel({ presets, activeIndex, onPresetChange, focus, onFocus, onDownload, theme, onToggleTheme, ...settings }) {
+  const [drawer, setDrawer] = useState(false);
+  const [library, setLibrary] = useState(false);
+  const strip = useRef(null);
+  const count = presets.length;
+  const go = offset => onPresetChange((activeIndex + offset + count) % count);
+
+  useEffect(() => {
+    const list = strip.current;
+    const button = list.children[activeIndex];
+    if (button.offsetLeft < list.scrollLeft || button.offsetLeft + button.offsetWidth > list.scrollLeft + list.clientWidth) {
+      list.scrollLeft = button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2;
+    }
+  }, [activeIndex, focus]);
+
+  useEffect(() => {
+    function keydown(e) {
+      if (library || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        if (drawer) setDrawer(false);
+        else if (focus) onFocus();
+      }
+      if (e.target.matches('input,select')) return;
+      if (e.key === 'ArrowLeft') go(-1);
+      if (e.key === 'ArrowRight') go(1);
+      if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); settings.onPlay(); }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+
+  return (
+    <>
+      <header>
+        <div className="brand"><img src="/favicon.svg" alt="" />Hyprvis</div>
+        <span className="descriptor">Surface Explorer</span>
+        <div className="actions">
+          <IconButton label="Shuffle surfaces" className="action" onClick={() => go(1 + Math.floor(Math.random() * (count - 1)))}>
+            <Shuffle /><span>Shuffle</span>
+          </IconButton>
+          <IconButton label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="action theme" onClick={onToggleTheme}>
+            {theme === 'dark' ? <Sun /> : <Moon />}
+          </IconButton>
+          <IconButton label={focus ? 'Exit focus mode' : 'Focus mode'} className="action focus" onClick={onFocus}>
+            {focus ? <Minimize /> : <Maximize />}
+          </IconButton>
+          <IconButton label="Export PNG" className="action export" onClick={onDownload}>
+            <Download /><span>Export PNG</span>
+          </IconButton>
+        </div>
+      </header>
+      <div className="identity">
+        <p>Surface <b>{String(activeIndex + 1).padStart(2, '0')}</b><span>/</span>{count}</p>
+        <h1 aria-live="polite">{presets[activeIndex].name}</h1>
+        <div className="arrows">
+          <IconButton label="Previous preset" onClick={() => go(-1)}><ArrowLeft /></IconButton>
+          <IconButton label="Next preset" onClick={() => go(1)}><ArrowRight /></IconButton>
+        </div>
+      </div>
+      <div className="dock">
+        <div className="strip" ref={strip}>
+          {presets.map(({ name }, i) => (
+            <button key={name} aria-label={name} title={name} aria-pressed={i === activeIndex} onClick={() => onPresetChange(i)}>
+              <img draggable="false" src={`/shapes/${i}.webp`} alt="" />
+            </button>
+          ))}
+        </div>
+        <IconButton label="Browse all surfaces" className="browse" onClick={() => setLibrary(true)}><Grid2X2 /></IconButton>
+      </div>
+      <div className="hint"><Mouse />Drag to orbit<span />Scroll to zoom</div>
+      {drawer && <div className="backdrop mobile" onClick={() => setDrawer(false)} />}
+      <aside className={drawer ? 'panel open' : 'panel'} aria-label={drawer ? 'Settings drawer' : 'Controls'}>
+        <Settings {...settings} />
+      </aside>
+      <IconButton className="mobile settings-toggle" label={drawer ? 'Close settings' : 'Open settings'} onClick={() => setDrawer(d => !d)}>
+        {drawer ? <X /> : <SlidersHorizontal />}
+      </IconButton>
+      {library && <Library presets={presets} activeIndex={activeIndex} onPresetChange={onPresetChange} onClose={() => setLibrary(false)} />}
     </>
   );
 }

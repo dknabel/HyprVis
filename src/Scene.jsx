@@ -1,191 +1,194 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { applyMaterial, surfaceMaterial } from './material.js';
+import { createGeometry, fitRotation, sampleSurface, updateNormals } from './surface.js';
 
-const MORPH_DURATION = 800;
-const RESOLUTION = 96;
+const DURATION = 800;
+const FOV = 30;
+const DISTANCE = 1 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
-function buildPositions(fn, t, resolution) {
-  const count = (resolution + 1) * (resolution + 1);
-  const positions = new Float32Array(count * 3);
-  let i = 0;
-  for (let row = 0; row <= resolution; row++) {
-    for (let col = 0; col <= resolution; col++) {
-      const { x, y, z } = fn(col / resolution, row / resolution, t);
-      positions[i++] = x;
-      positions[i++] = y;
-      positions[i++] = z;
+function createViewer(mount, frame) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const canvas = renderer.domElement;
+  mount.appendChild(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 50);
+  camera.position.z = DISTANCE;
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.minDistance = 1.55;
+  controls.maxDistance = 11;
+  const geometry = createGeometry();
+  const material = surfaceMaterial();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+
+  let props, morph, time = 0, angle = 0, last = 0, size;
+  let dirty = true;
+  controls.addEventListener('change', () => { dirty = true; });
+  const point = new THREE.Vector3();
+  const modelView = new THREE.Matrix4();
+  const positions = geometry.attributes.position.array;
+
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = mount;
+    const { width, height, x, y } = frame.getBoundingClientRect();
+    size = Math.min(width, height);
+    dirty = true;
+    const ratio = Math.min(window.devicePixelRatio, 2);
+    if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(w, h);
     }
+    camera.setViewOffset(size, size, (size - width) / 2 - x, (size - height) / 2 - y, w, h);
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+    if (props) renderer.render(scene, camera);
   }
-  return positions;
-}
+  const observer = new ResizeObserver(resize);
+  observer.observe(mount);
+  observer.observe(frame);
+  resize();
 
-function buildIndices(resolution) {
-  const indices = new Uint32Array(resolution * resolution * 6);
-  let idx = 0;
-  for (let row = 0; row < resolution; row++) {
-    for (let col = 0; col < resolution; col++) {
-      const a = row * (resolution + 1) + col;
-      const b = a + 1;
-      const c = a + (resolution + 1);
-      const d = c + 1;
-      indices[idx++] = a;
-      indices[idx++] = b;
-      indices[idx++] = c;
-      indices[idx++] = b;
-      indices[idx++] = d;
-      indices[idx++] = c;
-    }
-  }
-  return indices;
-}
-
-export default function Scene({ preset, rotationSpeed, viewMode, color, bgColor, opacity, animIntensity }) {
-  const mountRef = useRef(null);
-  const stateRef = useRef({});
-
-  useEffect(() => {
-    const mount = mountRef.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
-    renderer.setClearColor(bgColor);
-    mount.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(60, mount.clientWidth / mount.clientHeight, 0.01, 100);
-    camera.position.set(0, 0, 5);
-
-    const dirLight = new THREE.DirectionalLight(0xfff4e0, 2.5);
-    dirLight.position.set(3, 5, 3);
-    scene.add(dirLight, new THREE.AmbientLight(0x222233, 1.5));
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-
-    const geo = new THREE.BufferGeometry();
-    geo.setIndex(new THREE.BufferAttribute(buildIndices(RESOLUTION), 1));
-    const posAttr = new THREE.BufferAttribute(buildPositions(preset.fn, 0, RESOLUTION), 3);
-    geo.setAttribute('position', posAttr);
-    geo.computeVertexNormals();
-
-    const solidMat = new THREE.MeshPhongMaterial({
-      color, shininess: 60, side: THREE.DoubleSide,
-      transparent: opacity < 1, opacity,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-    });
-    const wireMat = new THREE.MeshBasicMaterial({
-      color, wireframe: true, side: THREE.DoubleSide,
-    });
-
-    const solidMesh = new THREE.Mesh(geo, solidMat);
-    const wireMesh = new THREE.Mesh(geo, wireMat);
-    scene.add(solidMesh, wireMesh);
-
-    stateRef.current = {
-      preset, rotationSpeed, viewMode, animIntensity,
-      bgColor, opacity,
-      solidMesh, wireMesh, solidMat, wireMat, posAttr,
-      morph: { from: null, target: null, start: null },
-      t: 0, rotation: 0,
-      renderer,
-    };
-
-    let t = 0, rafId;
-
-    function animate(now) {
-      rafId = requestAnimationFrame(animate);
-      const s = stateRef.current;
-      const morph = s.morph;
-      t += 0.005 * s.animIntensity;
-      s.t = t;
-
-      if (morph.target) {
-        const progress = Math.min((now - morph.start) / MORPH_DURATION, 1);
-        const ease = progress < 0.5
-          ? 4 * progress ** 3
-          : 1 - (-2 * progress + 2) ** 3 / 2;
-        const arr = s.posAttr.array;
-        for (let i = 0; i < arr.length; i++) {
-          arr[i] = morph.from[i] + (morph.target[i] - morph.from[i]) * ease;
-        }
-        s.posAttr.needsUpdate = true;
-        geo.computeVertexNormals();
-        if (progress >= 1) {
-          t = s.morph.targetT ?? t;
-          s.t = t;
-          morph.from = null;
-          morph.target = null;
-          morph.targetT = null;
-        }
-      } else if (s.animIntensity !== 0) {
-        s.posAttr.array.set(buildPositions(s.preset.fn, t, RESOLUTION));
-        s.posAttr.needsUpdate = true;
-        geo.computeVertexNormals();
+  function update(next) {
+    dirty = true;
+    if (next.preset !== props?.preset) {
+      // Bake the current orientation into the starting pose of the next morph.
+      mesh.updateMatrix();
+      geometry.attributes.position.applyMatrix4(mesh.matrix);
+      mesh.rotation.set(0, 0, 0);
+      const from = positions.slice();
+      time = 0;
+      sampleSurface(geometry, next.preset, time);
+      if (props && !next.reducedMotion) {
+        morph = { from, to: positions.slice(), start: performance.now() };
+        positions.set(from);
+      } else {
+        updateNormals(geometry);
       }
-
-      s.rotation += 0.002 * s.rotationSpeed;
-      solidMesh.rotation.y = s.rotation;
-      wireMesh.rotation.y = s.rotation;
-
-      const vm = s.viewMode;
-      solidMesh.visible = vm === 'solid' || vm === 'overlay';
-      wireMesh.visible = vm === 'wire' || vm === 'overlay';
-
-      s.solidMat.opacity = s.opacity;
-      s.solidMat.transparent = s.opacity < 1;
-      renderer.setClearColor(s.bgColor);
-
-      controls.update();
-      renderer.render(scene, camera);
+      angle = 0;
     }
-    animate(performance.now());
+    props = next;
+    applyMaterial(material, props);
+  }
 
-    function onResize() {
-      camera.aspect = mount.clientWidth / mount.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(mount.clientWidth, mount.clientHeight);
+  function placeShadow() {
+    // Sample the projected silhouette so the shadow follows orbit, pan and zoom.
+    camera.updateMatrixWorld();
+    mesh.updateMatrixWorld();
+    modelView.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+    let bottom = -Infinity, left = Infinity, right = -Infinity;
+    for (let i = 0; i < positions.length; i += 3 * 13) {
+      point.fromArray(positions, i).applyMatrix4(modelView);
+      const k = size * DISTANCE / (-2 * point.z);
+      bottom = Math.max(bottom, -point.y * k);
+      left = Math.min(left, point.x * k);
+      right = Math.max(right, point.x * k);
     }
-    window.addEventListener('resize', onResize);
+    const width = Math.min(right - left, size);
+    frame.style.setProperty('--shadow-x', `${(left + right) / 2}px`);
+    frame.style.setProperty('--shadow-y', `${bottom + size * 0.045}px`);
+    frame.style.setProperty('--shadow-width', `${width * 0.7}px`);
+  }
 
+  function animate(now) {
+    if (!props) return;
+    const dt = Math.min((now - last) * 0.001, 0.05);
+    last = now;
+    const { preset, playing, animIntensity, rotationSpeed } = props;
+    controls.update();
+    if (!dirty && !morph && !(playing && (animIntensity || rotationSpeed))) return;
+    dirty = false;
+    if (morph) {
+      const t = THREE.MathUtils.smoothstep(now - morph.start, 0, DURATION);
+      for (let i = 0; i < positions.length; i++) {
+        positions[i] = morph.from[i] + (morph.to[i] - morph.from[i]) * t;
+      }
+      geometry.attributes.position.needsUpdate = true;
+      if (t === 1) morph = null;
+      updateNormals(geometry);
+    } else if (playing && animIntensity) {
+      time += dt * 0.42 * animIntensity;
+      sampleSurface(geometry, preset, time);
+      updateNormals(geometry);
+    }
+    if (playing) angle += dt * 0.12 * rotationSpeed;
+    mesh.rotation.set(0.15 * Math.sin(angle), 0.28 * Math.sin(angle), angle * 0.55);
+    fitRotation(mesh, DISTANCE);
+    placeShadow();
+    renderer.render(scene, camera);
+  }
+  renderer.setAnimationLoop(animate);
+
+  function reset() {
+    dirty = true;
+    controls.reset();
+    time = angle = 0;
+    morph = null;
+    geometry.userData.preset = null;
+    sampleSurface(geometry, props.preset, 0);
+    updateNormals(geometry);
+  }
+
+  function download() {
+    // Render a centered, high-resolution square without the editor UI.
+    const photo = camera.clone();
+    photo.clearViewOffset();
+    photo.zoom = 0.78;
+    photo.updateProjectionMatrix();
+    renderer.setPixelRatio(1);
+    renderer.setSize(2048, 2048, false);
+    renderer.setClearColor(props.bgColor, 1);
+    renderer.render(scene, photo);
+    const link = document.createElement('a');
+    link.download = `hyprvis-${props.preset.name.toLowerCase().replaceAll(' ', '-')}.png`;
+    link.href = canvas.toDataURL();
+    link.click();
+    renderer.setClearColor(0, 0);
+    resize();
+  }
+
+  function dispose() {
+    observer.disconnect();
+    renderer.setAnimationLoop(null);
+    controls.dispose();
+    geometry.dispose();
+    material.dispose();
+    renderer.dispose();
+    canvas.remove();
+  }
+
+  return { update, reset, download, dispose };
+}
+
+export default function Scene({ viewerRef, ...props }) {
+  const mount = useRef(null);
+  const frame = useRef(null);
+  const errorRef = useRef(null);
+  useEffect(() => {
+    try {
+      viewerRef.current = createViewer(mount.current, frame.current);
+    } catch (error) {
+      console.error(error);
+      errorRef.current.hidden = false;
+      return;
+    }
     return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', onResize);
-      controls.dispose();
-      geo.dispose();
-      solidMat.dispose();
-      wireMat.dispose();
-      renderer.dispose();
-      mount.removeChild(renderer.domElement);
+      viewerRef.current.dispose();
+      viewerRef.current = null;
     };
-  }, []);
+  }, [viewerRef]);
 
-  useEffect(() => {
-    const s = stateRef.current;
-    if (!s.posAttr) return;
-    s.morph.from = new Float32Array(s.posAttr.array);
-    s.morph.target = buildPositions(preset.fn, s.t ?? 0, RESOLUTION);
-    s.morph.start = performance.now();
-    s.morph.targetT = s.t ?? 0;
-    s.preset = preset;
-  }, [preset]);
+  useEffect(() => { viewerRef.current?.update(props); }, [viewerRef, props]);
 
-  useEffect(() => { stateRef.current.rotationSpeed = rotationSpeed; }, [rotationSpeed]);
-  useEffect(() => { stateRef.current.viewMode = viewMode; }, [viewMode]);
-
-  useEffect(() => {
-    const s = stateRef.current;
-    if (!s.solidMat) return;
-    s.solidMat.color.set(color);
-    s.wireMat.color.set(color);
-  }, [color]);
-
-  useEffect(() => { stateRef.current.animIntensity = animIntensity; }, [animIntensity]);
-  useEffect(() => { stateRef.current.bgColor = bgColor; }, [bgColor]);
-  useEffect(() => { stateRef.current.opacity = opacity; }, [opacity]);
-
-  return <div ref={mountRef} style={{ width: '100vw', height: '100vh' }} />;
+  return (
+    <>
+      <div className="stage" ref={mount} aria-label={`Interactive 3D view of ${props.preset.name}`} />
+      <div className="frame" style={{ opacity: props.opacity }} ref={frame}>
+        <p hidden ref={errorRef} role="alert">Enable WebGL 2 in your browser to explore the surfaces.</p>
+      </div>
+    </>
+  );
 }
